@@ -81,8 +81,20 @@ See `backend/.env.example` for a complete template.
 - `WAZUH_PASS`: Wazuh admin password
 
 ### Optional (pfSense)
-- `PFSENSE_URL`: pfSense API URL
-- `PFSENSE_API_KEY`: pfSense API key
+- `PFSENSE_HOST`, `PFSENSE_USER`, `PFSENSE_PASS`: SSH login for the pfSense firewall
+- `PFSENSE_KNOWN_HOSTS`: file with the firewall's SSH host key. Blocking is refused without it
+
+## Tests
+
+```bash
+cd backend
+pip install -r requirements.txt pytest
+python -m pytest tests
+```
+
+## Security
+
+The API has no login. Anyone who can reach port 8000 can submit samples, read reports and ask the firewall to block an address, so keep it off the public internet or put authentication in front of it.
 
 ### Storage
 - `REPORTS_OUTPUT_PATH`: `/tmp/reports` (inside container, persisted volume)

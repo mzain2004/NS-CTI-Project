@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import os
-import time
+import re
 import aiohttp
 import json
 from pathlib import Path
@@ -11,11 +12,12 @@ VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY")
 VT_BASE_URL = "https://www.virustotal.com/api/v3"
 TMP_PATH = Path("/tmp/samples")
 
-from models.analysis import VirusTotalEngineHit, VirusTotalResult
-
-
 async def lookup_hash(sha256: str) -> dict:
     """Lookup a file hash in VirusTotal and return the result."""
+    if not re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", sha256):
+        return {"error": "Not an MD5, SHA-1 or SHA-256 hash", "sha256": sha256}
+    if not VIRUSTOTAL_API_KEY:
+        return {"error": "VIRUSTOTAL_API_KEY is not configured", "sha256": sha256}
     url = f"{VT_BASE_URL}/files/{sha256}"
     headers = {"x-apikey": VIRUSTOTAL_API_KEY}
 
@@ -25,7 +27,7 @@ async def lookup_hash(sha256: str) -> dict:
                 if response.status == 404:
                     return {"not_found": True, "sha256": sha256}
                 elif response.status == 429:
-                    time.sleep(60)
+                    await asyncio.sleep(60)
                     async with session.get(url, headers=headers) as retry_response:
                         if retry_response.status != 200:
                             raise HTTPException(status_code=retry_response.status, detail="Rate limit exceeded")
@@ -62,24 +64,6 @@ async def lookup_hash(sha256: str) -> dict:
 
         except Exception as e:
             return {"error": str(e), "sha256": sha256}
-
-
-def get_virustotal_result(file_hash: str) -> VirusTotalResult:
-    """TODO: Integrate VirusTotal API v3."""
-    return VirusTotalResult(
-        detection_ratio='0/72',
-        detections=0,
-        total_engines=72,
-        malicious=0,
-        suspicious=0,
-        undetected=72,
-        engine_hits=[VirusTotalEngineHit(engine='SampleEngine', result='undetected')],
-        first_seen=None,
-        last_seen=None,
-        community_score=0,
-        vt_link=f'https://www.virustotal.com/gui/file/{file_hash}',
-        family_names=[],
-    )
 
 
 async def execute(context: dict) -> dict:

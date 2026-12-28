@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import hashlib
 import json
+import os
 
 from fastapi import APIRouter, File, UploadFile, HTTPException
 
@@ -15,6 +16,17 @@ from services.virustotal_service import lookup_hash
 router = APIRouter(tags=['analyze'])
 
 SAMPLES_PATH = Path('/tmp/samples')
+COWRIE_DOWNLOADS_PATH = Path(os.getenv('COWRIE_DOWNLOADS_PATH', '/var/log/cowrie/downloads'))
+
+
+def resolve_sample(value: str) -> Path:
+    """Resolve a caller-supplied path, which must be a file in a sample folder."""
+    path = Path(value).resolve()
+    if not any(path.is_relative_to(root.resolve()) for root in (SAMPLES_PATH, COWRIE_DOWNLOADS_PATH)):
+        raise HTTPException(status_code=400, detail="Path is outside the sample folders")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Sample not found")
+    return path
 
 
 @router.post('/analyze', response_model=AnalysisResult)
@@ -34,11 +46,11 @@ async def analyze_file(
             file_path = str(sample_dir)
             filename = file.filename
         elif file_path:
-            file_path = Path(file_path)
+            file_path = resolve_sample(file_path)
             sha256 = hashlib.sha256(file_path.read_bytes()).hexdigest()
             filename = file_path.name
         elif cowrie_sample:
-            file_path = Path(cowrie_sample)
+            file_path = resolve_sample(cowrie_sample)
             sha256 = hashlib.sha256(file_path.read_bytes()).hexdigest()
             filename = file_path.name
         else:
@@ -125,10 +137,13 @@ async def analyze_file(
         )
 
         result_path = SAMPLES_PATH / sha256 / 'result.json'
+        result_path.parent.mkdir(parents=True, exist_ok=True)
         with result_path.open('w') as f:
             json.dump(analysis_res.model_dump(), f, indent=4)
 
         return analysis_res
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
