@@ -7,12 +7,18 @@ import uuid
 from pathlib import Path
 from jinja2 import Template
 
+from services.sample_data import get_seeded_analyses
+
 try:
     from weasyprint import HTML
     WEASYPRINT_AVAILABLE = True
 except Exception:
     HTML = None
     WEASYPRINT_AVAILABLE = False
+
+REPORT_TEMPLATE = Template(
+    (Path(__file__).parent.parent / "templates" / "report.html").read_text(), autoescape=True
+)
 
 REPORTS_OUTPUT_PATH = Path("/tmp/reports")
 REPORTS_OUTPUT_PATH.mkdir(parents=True, exist_ok=True)
@@ -53,6 +59,13 @@ async def generate_report(analysis_id: str, analyst_name: str = "Auto-Generated"
         with open(static_path) as f:
             static_data = json.load(f)
 
+    if not result_data:
+        # The sample records may not be on disk
+        sample = next((a for a in get_seeded_analyses() if a.analysis_id == analysis_id), None)
+        if sample is None:
+            raise ValueError("There is no analysis with this id")
+        result_data = sample.model_dump()
+
     # Generate report ID
     report_id = str(uuid.uuid4())
 
@@ -75,34 +88,13 @@ async def generate_report(analysis_id: str, analyst_name: str = "Auto-Generated"
         f.write("\n".join(ioc_lines))
 
     # Generate HTML report
-    template = Template("""<!DOCTYPE html>
-    <html>
-    <head>
-        <title>NS-CTI Report</title>
-        <style>
-            body { font-family: sans-serif; }
-            h1 { background: #1a1a2e; color: white; padding: 10px; }
-            .badge { padding: 5px; border-radius: 5px; color: white; }
-            .badge.low { background: #22c55e; }
-            .badge.medium { background: #f59e0b; }
-            .badge.high { background: #ef4444; }
-            .badge.critical { background: #dc2626; }
-        </style>
-    </head>
-    <body>
-        <h1>NS-CTI Malware Analysis Report</h1>
-        <p><strong>File:</strong> {{ file_name }}</p>
-        <p><strong>SHA256:</strong> {{ sha256 }}</p>
-        <p><strong>Generated At:</strong> {{ generated_at }}</p>
-        <p><strong>Risk Level:</strong> <span class="badge {{ risk_level|lower }}">{{ risk_level }}</span></p>
-        <p><strong>Analyst:</strong> {{ analyst }}</p>
-    </body>
-    </html>""", autoescape=True)
-
-    html_content = template.render(
+    html_content = REPORT_TEMPLATE.render(
+        analysis=groq_analysis or {},
+        indicators=ioc_lines,
+        virustotal=result_data.get("virustotal") or {},
         file_name=result_data.get("file_name") or static_data.get("file_name", "Unknown"),
         sha256=analysis_id,
-        generated_at=datetime.now(tz=timezone.utc).isoformat(),
+        generated_at=datetime.now(tz=timezone.utc).strftime("%-d %B %Y, %H:%M UTC"),
         risk_level=(groq_analysis or {}).get("risk_level", "UNKNOWN"),
         analyst=analyst_name,
     )

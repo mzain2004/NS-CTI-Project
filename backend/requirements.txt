@@ -8,6 +8,8 @@ requests==2.32.3
 urllib3==2.2.2
 httpx==0.27.0
 weasyprint==62.3
+# WeasyPrint 62 cannot write a PDF with a later pydyf
+pydyf==0.11.0
 jinja2==3.1.4
 aiofiles==23.2.1
 pydantic==2.7.1

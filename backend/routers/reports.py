@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 from fastapi import APIRouter, HTTPException
@@ -20,7 +22,7 @@ async def generate_report_endpoint(request: ReportGenerateRequest):
         result = await generate_report(request.analysis_id, request.analyst)
         return {
             "report_id": result["report_id"],
-            "pdf_url": f"/api/report/{result['report_id']}/pdf",
+            "pdf_url": f"/api/report/{result['report_id']}/pdf" if result["pdf_path"] else None,
             "json_url": f"/api/report/{result['report_id']}/json",
             "ioc_url": f"/api/report/{result['report_id']}/iocs",
         }
@@ -54,19 +56,31 @@ async def get_report_iocs(report_id: UUID):
     return FileResponse(ioc_path, media_type="text/plain", filename=f"{report_id}_iocs.txt")
 
 
+def _describe(json_file: Path) -> dict:
+    report_id = json_file.stem
+    try:
+        analysis = json.loads(json_file.read_text())
+    except ValueError:
+        analysis = {}
+    return {
+        "report_id": report_id,
+        "analysis_id": analysis.get("analysis_id"),
+        "file_name": analysis.get("file_name"),
+        "risk_level": (analysis.get("groq_analysis") or {}).get("risk_level"),
+        "generated_at": datetime.fromtimestamp(json_file.stat().st_mtime, tz=timezone.utc).isoformat(),
+        # PDFs need WeasyPrint, which may not be installed
+        "pdf_url": f"/api/report/{report_id}/pdf" if json_file.with_suffix(".pdf").exists() else None,
+        "json_url": f"/api/report/{report_id}/json",
+        "ioc_url": f"/api/report/{report_id}/iocs",
+    }
+
+
 @router.get('/report/list')
 async def list_reports():
-    reports = []
-    if REPORTS_OUTPUT_PATH.exists():
-        for pdf_file in REPORTS_OUTPUT_PATH.glob("*.pdf"):
-            report_id = pdf_file.stem
-            reports.append({
-                "report_id": report_id,
-                "pdf_url": f"/api/report/{report_id}/pdf",
-                "json_url": f"/api/report/{report_id}/json",
-                "ioc_url": f"/api/report/{report_id}/iocs",
-            })
-    return reports
+    if not REPORTS_OUTPUT_PATH.exists():
+        return []
+    reports = [_describe(json_file) for json_file in REPORTS_OUTPUT_PATH.glob("*.json")]
+    return sorted(reports, key=lambda report: report["generated_at"], reverse=True)
 
 
 @router.delete('/report/{report_id}')

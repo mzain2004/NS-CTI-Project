@@ -30,8 +30,6 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: http://167.172.85.62:8000
     container_name: nscti-frontend
     expose:
       - "3000"

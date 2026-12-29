@@ -30,6 +30,9 @@
       "@shared/types": [
         "../packages/shared/types/index.ts"
       ],
+      "@ns-cti/shared/constants": [
+        "../packages/shared/constants/mitre.ts"
+      ],
       "@shared/*": [
         "../packages/shared/*",
         "packages/shared/*"

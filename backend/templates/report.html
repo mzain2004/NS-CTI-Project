@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{{ file_name }}: malware analysis report</title>
+  <style>
+    @page { size: A4; margin: 20mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9pt sans-serif; color: #5c5685; } }
+    body { font: 10.5pt/1.5 sans-serif; color: #1f1a4a; }
+    h1 { font-size: 24pt; line-height: 1.15; margin: 0 0 4mm; overflow-wrap: anywhere; }
+    h2 { font-size: 14pt; margin: 9mm 0 2mm; }
+    dl { display: grid; grid-template-columns: 38mm 1fr; gap: 1mm 4mm; margin: 0; }
+    dt { color: #5c5685; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    li { margin-bottom: 1.5mm; overflow-wrap: anywhere; }
+    .risk { display: inline-block; padding: 1mm 4mm; font-weight: bold; color: #fff; background: #5c5685; }
+    .critical, .high { background: #b4143c; }
+    .medium { background: #ffc94d; color: #1f1a4a; }
+    .low { background: #bfe0cf; color: #1f1a4a; }
+  </style>
+</head>
+<body>
+  <h1>{{ file_name }}</h1>
+  <p class="risk {{ risk_level|lower }}">{{ risk_level|capitalize }} risk</p>
+
+  <dl>
+    {% if analysis.malware_family %}<dt>Family</dt><dd>{{ analysis.malware_family }}, {{ analysis.confidence }}% confidence</dd>{% endif %}
+    {% if virustotal.detection_ratio %}<dt>VirusTotal</dt><dd>{{ virustotal.detection_ratio }} engines flagged it</dd>{% endif %}
+    <dt>SHA-256</dt><dd>{{ sha256 }}</dd>
+    <dt>Analyst</dt><dd>{{ analyst }}</dd>
+    <dt>Report made</dt><dd>{{ generated_at }}</dd>
+  </dl>
+
+  {% if analysis.behavior_summary %}
+  <h2>What it does</h2>
+  <p>{{ analysis.behavior_summary }}</p>
+  {% endif %}
+
+  {% if analysis.recommended_actions %}
+  <h2>What to do</h2>
+  <ul>{% for action in analysis.recommended_actions %}<li>{{ action }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if analysis.mitre_techniques %}
+  <h2>Techniques</h2>
+  <ul>{% for t in analysis.mitre_techniques %}<li><strong>{{ t.technique_id }} {{ t.technique_name }}</strong> ({{ t.tactic }}). {{ t.description }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if indicators %}
+  <h2>Indicators</h2>
+  <ul>{% for line in indicators %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if not analysis %}
+  <p>The AI analysis did not run for this file, so this report has no summary or risk level.</p>
+  {% endif %}
+</body>
+</html>

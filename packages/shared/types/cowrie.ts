@@ -17,10 +17,6 @@ export interface CowrieSample {
   sha256: string
   filename: string
   size: number
-  downloaded_at: string
-  src_ip: string
-  url: string | null
-  mime_type: string | null
-  analyzed: boolean
-  analysis_id: string | null
+  modified_at: string
+  full_path: string
 }

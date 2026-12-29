@@ -1,62 +1,50 @@
-"use client"
-import { useEffect, useState } from 'react';
-import ReportCard from '@/components/reports/ReportCard';
-import type { ReportListItem } from '@/lib/api';
-import { generateReport, listReports } from '@/lib/api'
+'use client'
+
+import Link from 'next/link'
+import { useState } from 'react'
+import type { Report } from '@shared/types'
+import { Result, Risk } from '@/components/bits'
+import { Downloads } from '@/components/ReportForm'
+import { deleteReport, listReports } from '@/lib/api'
+import { dateTime } from '@/lib/format'
+import { useApi } from '@/lib/useApi'
 
 export default function ReportsPage() {
-  const [reports, setReports] = useState<ReportListItem[]>([]);
+  const reports = useApi(listReports)
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const fetchReports = async () => {
-      try {
-        const data = await listReports();
-        setReports(Array.isArray(data) ? data : []);
-      } catch (error) {
-        console.error('Failed to fetch reports:', error);
-        setReports([]);
-      }
-    };
-
-    fetchReports();
-    const interval = setInterval(fetchReports, 30000); // Refresh every 30 seconds
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleGenerateReport = async (analysisId: string) => {
+  async function remove(report: Report) {
+    if (!window.confirm(`Delete the report on ${report.file_name ?? 'this file'}? The analysis stays.`)) return
+    setError(null)
     try {
-      const result = await generateReport(analysisId, 'SOC-A');
-      if (result.report_id) {
-        alert('Report generation started successfully!');
-        const refreshed = await listReports();
-        setReports(Array.isArray(refreshed) ? refreshed : []);
-      } else {
-        alert('Failed to start report generation.');
-      }
-    } catch (error) {
-      console.error('Error generating report:', error);
-      alert('An error occurred while generating the report.');
+      await deleteReport(report.report_id)
+      reports.reload()
+    } catch (reason) {
+      setError((reason as Error).message)
     }
-  };
+  }
 
   return (
-    <section className="stack-lg">
-      <header className="stack-sm">
-        <h1 className="title-xl">Reports</h1>
-        <p className="text-muted">Generate and export PDF, JSON, and IOC text reports from completed analyses.</p>
-      </header>
-      <button
-        className="btn btn-primary"
-        onClick={() => handleGenerateReport('example_analysis_id')}
-      >
-        Generate Report
-      </button>
-      <div className="stack-md">
-        {reports.map((report) => (
-          <ReportCard key={report.report_id} report={report} />
-        ))}
-      </div>
-    </section>
-  );
+    <>
+      <h1>Reports</h1>
+      {error && <p className="problem" role="alert">{error}</p>}
+      <Result from={reports}>
+        {(list) => list.length ? (
+          <ul className="reports">
+            {list.map((report) => (
+              <li key={report.report_id}>
+                <h2>{report.analysis_id ? <Link href={`/analysis/${report.analysis_id}`}>{report.file_name}</Link> : 'Unreadable report'}</h2>
+                <Risk level={report.risk_level} />
+                <time dateTime={report.generated_at}>{dateTime(report.generated_at)}</time>
+                <Downloads report={report} />
+                <button type="button" className="link" onClick={() => remove(report)}>Delete</button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="lead">No reports yet. Open <Link href="/">an analysed file</Link> and choose Make report.</p>
+        )}
+      </Result>
+    </>
+  )
 }
-

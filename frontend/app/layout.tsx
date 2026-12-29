@@ -1,28 +1,20 @@
 import type { Metadata } from 'next'
-import { Space_Grotesk, JetBrains_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
+import Shell from '@/components/Shell'
 import './globals.css'
-import Sidebar from '@/components/layout/Sidebar'
-import TopBar from '@/components/layout/TopBar'
 
-const display = Space_Grotesk({ subsets: ['latin'], variable: '--font-display' })
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' })
+const instrument = localFont({ src: './fonts/instrument-sans.woff2', weight: '400 700', display: 'swap' })
 
 export const metadata: Metadata = {
-  title: 'AutoShield',
-  description: 'Malware Analysis & Threat Intelligence Platform',
+  title: { default: 'AutoShield', template: '%s | AutoShield' },
+  description: 'Analyse suspicious files, and see what the honeypot and the servers report.',
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${display.variable} ${mono.variable} antialiased`}>
-        <div className="app-shell flex">
-          <Sidebar />
-          <div className="app-main ml-60 w-[calc(100%-240px)] min-h-screen overflow-x-hidden">
-            <TopBar />
-            <main className="page-container">{children}</main>
-          </div>
-        </div>
+    <html lang="en" className={instrument.className}>
+      <body>
+        <Shell>{children}</Shell>
       </body>
     </html>
   )

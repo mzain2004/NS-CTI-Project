@@ -51,6 +51,30 @@ You must respond with ONLY a JSON object matching this schema:
 }
 """
 
+def is_unclear(context: Dict[str, Any]) -> bool:
+    static_data = context.get("static_analysis") or {}
+    return "unclear" in (context.get("filename") or "").lower() or bool(static_data.get("is_packed"))
+
+
+def is_confirmed_threat(context: Dict[str, Any]) -> bool:
+    return (context.get("groq_analysis") or {}).get("risk_level") in ("HIGH", "CRITICAL")
+
+
+def next_tool(context: Dict[str, Any], tried: set[str]) -> str:
+    """The routing instructions above as code, for when the planner can't answer.
+
+    A tool that has been tried is not tried again, so one failing service can't stop the rest.
+    """
+    steps = [
+        ("static_analysis", "static_analysis" not in context),
+        ("dynamic_sandbox", is_unclear(context) and "dynamic_analysis" not in context),
+        ("virustotal", "virustotal" not in context),
+        ("groq_forensics", "groq_analysis" not in context),
+        ("active_defense", is_confirmed_threat(context) and "pfsense_block" not in context),
+    ]
+    return next((tool for tool, needed in steps if needed and tool not in tried), "complete")
+
+
 class Orchestrator:
     @staticmethod
     async def run(task: str, state: AgentState) -> AgentState:
@@ -58,7 +82,14 @@ class Orchestrator:
         max_steps = 10
         step_count = 0
         
-        client = await get_groq_client()
+        tried: set[str] = set()
+
+        try:
+            client = await get_groq_client()
+        except Exception as e:
+            # Without a key there is no planner, but the other tools still work
+            logger.warning(f"The planner is not available: {e}. Using the fixed sequence.")
+            client = None
         
         while not state.is_complete and step_count < max_steps:
             step_count += 1
@@ -81,18 +112,12 @@ class Orchestrator:
             
             # Check if static_analysis indicates "Unclear"
             if "static_analysis" in state.context:
-                static_data = state.context["static_analysis"]
-                # Decide if packed or filename contains "unclear"
-                is_unclear = "unclear" in state.context.get("filename", "").lower() or static_data.get("is_packed", False)
-                context_summary["static_analysis_verdict"] = "Unclear" if is_unclear else "Clear"
+                context_summary["static_analysis_verdict"] = "Unclear" if is_unclear(state.context) else "Clear"
 
             if "groq_analysis" in state.context:
                 groq_data = state.context["groq_analysis"]
                 context_summary["risk_level"] = groq_data.get("risk_level")
-                if groq_data.get("risk_level") in ["HIGH", "CRITICAL"]:
-                    state.current_risk_score = 0.9
-                else:
-                    state.current_risk_score = 0.3
+                state.current_risk_score = 0.9 if is_confirmed_threat(state.context) else 0.3
 
             user_prompt = f"""
 Current Task: {task}
@@ -105,6 +130,8 @@ Shared Memory / Context:
 
             # Call LLM Planner
             try:
+                if client is None:
+                    raise RuntimeError("no Groq key")
                 chat_completion = await client.chat.completions.create(
                     model="llama-3.1-8b-instant",
                     messages=[
@@ -120,18 +147,16 @@ Shared Memory / Context:
                 logger.info(f"Orchestrator Step {step_count} — Planner chose: {tool}. Reasoning: {reasoning}")
             except Exception as e:
                 logger.error(f"Planner failed to select tool: {e}. Falling back to default sequence.")
-                # Basic fallback sequence if LLM fails
-                if "static_analysis" not in state.context:
-                    tool = "static_analysis"
-                elif "virustotal" not in state.context:
-                    tool = "virustotal"
-                elif "groq_analysis" not in state.context:
-                    tool = "groq_forensics"
-                elif "pfsense_block" not in state.context:
-                    tool = "active_defense"
-                else:
-                    tool = "complete"
+                tool = next_tool(state.context, tried)
                 reasoning = "Fallback due to LLM failure"
+
+            # The planner is a language model reading text from the file, so the file may be able to
+            # steer it. The firewall is only ever changed for a confirmed threat.
+            if tool == "active_defense" and not is_confirmed_threat(state.context):
+                logger.warning("Refused active_defense: the risk is not HIGH or CRITICAL")
+                tool = next_tool(state.context, tried)
+
+            tried.add(tool)
 
             # Execute selected tool
             if tool == "complete":

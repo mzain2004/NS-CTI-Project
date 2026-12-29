@@ -4,105 +4,63 @@ import type {
   BlockResponse,
   CowrieSample,
   CowrieSession,
-  VirusTotalResult,
+  Report,
+  ReportLinks,
   WazuhAlert,
 } from '@shared/types'
 
-export const API_URL = ''
-
-export interface ApiHealth {
-  status?: string
+export interface Health {
+  services: Record<'groq' | 'virustotal' | 'wazuh' | 'cowrie' | 'pfsense', boolean>
 }
 
-export interface ReportListItem {
-  report_id: string
-  file_name?: string
-  sha256?: string
-  pdf_url?: string
-  json_url?: string
-  ioc_url?: string
-}
-
-export interface ReportGenerateResult {
-  report_id: string
-  pdf_url?: string
-  json_url?: string
-  ioc_url?: string
+/** The server's own explanation, which FastAPI puts in `detail` in one of three shapes. */
+export function explain(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg).replace(/^Value error, /, '')
+  const message = (detail as { message?: unknown } | undefined)?.message
+  if (typeof message === 'string') return message
+  return status >= 502 ? 'The analysis server is not answering.' : `The server answered with an error (${status}).`
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-    cache: 'no-store',
-  })
-
-  if (!response.ok) {
-    throw new Error(`API request failed: ${response.status}`)
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, { cache: 'no-store', ...init })
+  } catch {
+    throw new Error('The analysis server could not be reached.')
   }
-
-  return (await response.json()) as T
+  const body = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(explain(body, response.status))
+  return body as T
 }
 
-export async function analyzeFile(file: File): Promise<AnalysisResult> {
-  const formData = new FormData()
-  formData.append('file', file)
+const post = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
-  const response = await fetch(`${API_URL}/api/analyze`, {
-    method: 'POST',
-    body: formData,
-    cache: 'no-store',
-  })
+export const listAnalyses = () => request<AnalysisResult[]>('/analyze/list')
+export const getAnalysis = (id: string) => request<AnalysisResult>(`/analyze/${encodeURIComponent(id)}`)
+export const getHealth = () => request<Health>('/health')
+export const listSessions = () => request<CowrieSession[]>('/cowrie/logs')
+export const listCaught = () => request<CowrieSample[]>('/cowrie/samples')
+export const listAlerts = () => request<WazuhAlert[]>('/wazuh/alerts')
+export const listReports = () => request<Report[]>('/report/list')
 
-  if (!response.ok) {
-    throw new Error(`Analyze failed: ${response.status}`)
-  }
-
-  return (await response.json()) as AnalysisResult
+export function analyzeFile(file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return request<AnalysisResult>('/analyze', { method: 'POST', body })
 }
 
-export function getAnalysisById(id: string): Promise<AnalysisResult> {
-  return request<AnalysisResult>(`/api/analyze/${id}`)
-}
+export const analyzeCaught = (sample: CowrieSample) =>
+  request<AnalysisResult>(`/analyze?${new URLSearchParams({ cowrie_sample: sample.full_path })}`, { method: 'POST' })
 
-export function getCowrieLogs(): Promise<CowrieSession[]> {
-  return request<CowrieSession[]>('/api/cowrie/logs')
-}
+export const blockAddress = (block: BlockRequest) => request<BlockResponse>('/pfsense/block', post(block))
 
-export function getCowrieSamples(): Promise<CowrieSample[]> {
-  return request<CowrieSample[]>('/api/cowrie/samples')
-}
+export const makeReport = (analysisId: string, analyst: string) =>
+  request<ReportLinks>('/report/generate', post({ analysis_id: analysisId, analyst, formats: ['pdf', 'json', 'ioc_txt'] }))
 
-export function getWazuhAlerts(): Promise<WazuhAlert[]> {
-  return request<WazuhAlert[]>('/api/wazuh/alerts')
-}
-
-export function getApiHealth(): Promise<ApiHealth> {
-  return request<ApiHealth>('/api/health')
-}
-
-export async function listReports(): Promise<ReportListItem[]> {
-  const payload = await request<unknown>('/api/report/list')
-  return Array.isArray(payload) ? (payload as ReportListItem[]) : []
-}
-
-export function getVirusTotal(hash: string): Promise<VirusTotalResult> {
-  return request<VirusTotalResult>(`/api/virustotal/${hash}`)
-}
-
-export function blockPfSense(payload: BlockRequest): Promise<BlockResponse> {
-  return request<BlockResponse>('/api/pfsense/block', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
-}
-
-export function generateReport(analysisId: string, analyst: string): Promise<ReportGenerateResult> {
-  return request<ReportGenerateResult>('/api/report/generate', {
-    method: 'POST',
-    body: JSON.stringify({ analysis_id: analysisId, analyst, formats: ['pdf', 'json', 'ioc_txt'] }),
-  })
-}
+export const deleteReport = (id: string) => request<unknown>(`/report/${id}`, { method: 'DELETE' })

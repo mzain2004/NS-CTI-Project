@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
+from services.sample_data import SEEDED_SHA256S
 from services import pfsense_service, report_service  # noqa: E402
 
 client = TestClient(main.app)
@@ -108,5 +109,5 @@ def test_report_escapes_html(monkeypatch, tmp_path):
     monkeypatch.setattr(report_service, "WEASYPRINT_AVAILABLE", True)
     monkeypatch.setattr(report_service, "HTML", FakeHTML)
     monkeypatch.setattr(report_service, "REPORTS_OUTPUT_PATH", tmp_path)
-    asyncio.run(report_service.generate_report("a" * 64, "<script>x</script>"))
+    asyncio.run(report_service.generate_report(sorted(SEEDED_SHA256S)[0], "<script>x</script>"))
     assert "<script>" not in rendered[0]
