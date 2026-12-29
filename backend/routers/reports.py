@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
 
@@ -23,12 +24,14 @@ async def generate_report_endpoint(request: ReportGenerateRequest):
             "json_url": f"/api/report/{result['report_id']}/json",
             "ioc_url": f"/api/report/{result['report_id']}/iocs",
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to generate report: {str(exc)}")
 
 
 @router.get('/report/{report_id}/pdf')
-async def get_report_pdf(report_id: str):
+async def get_report_pdf(report_id: UUID):
     pdf_path = REPORTS_OUTPUT_PATH / f"{report_id}.pdf"
     if not pdf_path.exists():
         return JSONResponse(status_code=404, content={"error": "PDF not found"})
@@ -36,7 +39,7 @@ async def get_report_pdf(report_id: str):
 
 
 @router.get('/report/{report_id}/json')
-async def get_report_json(report_id: str):
+async def get_report_json(report_id: UUID):
     json_path = REPORTS_OUTPUT_PATH / f"{report_id}.json"
     if not json_path.exists():
         return JSONResponse(status_code=404, content={"error": "JSON not found"})
@@ -44,7 +47,7 @@ async def get_report_json(report_id: str):
 
 
 @router.get('/report/{report_id}/iocs')
-async def get_report_iocs(report_id: str):
+async def get_report_iocs(report_id: UUID):
     ioc_path = REPORTS_OUTPUT_PATH / f"{report_id}_iocs.txt"
     if not ioc_path.exists():
         return JSONResponse(status_code=404, content={"error": "IOC file not found"})
@@ -67,7 +70,7 @@ async def list_reports():
 
 
 @router.delete('/report/{report_id}')
-async def delete_report(report_id: str):
+async def delete_report(report_id: UUID):
     try:
         for ext in [".pdf", ".json", "_iocs.txt"]:
             file_path = REPORTS_OUTPUT_PATH / f"{report_id}{ext}"

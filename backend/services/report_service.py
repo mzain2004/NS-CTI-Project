@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-import os
+import re
 import uuid
 from pathlib import Path
 from jinja2 import Template
@@ -17,37 +17,15 @@ except Exception:
 REPORTS_OUTPUT_PATH = Path("/tmp/reports")
 REPORTS_OUTPUT_PATH.mkdir(parents=True, exist_ok=True)
 
-from models.analysis import AnalysisResult
-from models.report import ReportExport, ReportMetadata
-
-
-def generate_report_exports(analysis: AnalysisResult, analyst: str, formats: list[str]) -> tuple[ReportMetadata, list[ReportExport]]:
-    """TODO: Integrate WeasyPrint PDF + JSON + IOC text output."""
-    report_id = f"report_{analysis.analysis_id}"
-    metadata = ReportMetadata(
-        report_id=report_id,
-        analysis_id=analysis.analysis_id,
-        file_name=analysis.file_name,
-        sha256=analysis.static_analysis.sha256 if analysis.static_analysis else '',
-        generated_at=datetime.now(tz=timezone.utc).isoformat(),
-        risk_level=analysis.groq_analysis.risk_level if analysis.groq_analysis else 'LOW',
-        analyst=analyst,
-    )
-    exports = [
-        ReportExport(
-            report_id=report_id,
-            format=fmt,
-            download_url=f'/api/report/{report_id}?format={fmt}',
-        )
-        for fmt in formats
-    ]
-    return metadata, exports
-
 
 async def generate_report(analysis_id: str, analyst_name: str = "Auto-Generated") -> dict:
     """
     Generate a complete report for the given analysis ID.
     """
+    # The id names a folder. Letters and digits only, so it can't point anywhere else.
+    if not re.fullmatch(r"[0-9A-Za-z]{1,64}", analysis_id):
+        raise ValueError("Invalid analysis_id")
+
     # Load analysis data
     analysis_dir = Path(f"/tmp/samples/{analysis_id}")
     result_path = analysis_dir / "result.json"
@@ -119,13 +97,13 @@ async def generate_report(analysis_id: str, analyst_name: str = "Auto-Generated"
         <p><strong>Risk Level:</strong> <span class="badge {{ risk_level|lower }}">{{ risk_level }}</span></p>
         <p><strong>Analyst:</strong> {{ analyst }}</p>
     </body>
-    </html>""")
+    </html>""", autoescape=True)
 
     html_content = template.render(
-        file_name=static_data.get("file_name", "Unknown"),
-        sha256=static_data.get("sha256", "Unknown"),
+        file_name=result_data.get("file_name") or static_data.get("file_name", "Unknown"),
+        sha256=analysis_id,
         generated_at=datetime.now(tz=timezone.utc).isoformat(),
-        risk_level=groq_data.get("risk_level", "LOW"),
+        risk_level=(groq_analysis or {}).get("risk_level", "UNKNOWN"),
         analyst=analyst_name,
     )
 

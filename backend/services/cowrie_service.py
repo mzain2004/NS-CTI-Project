@@ -18,16 +18,6 @@ except ImportError:
 COWRIE_DOWNLOADS_PATH = Path("/tmp/cowrie_downloads")
 
 
-def get_cowrie_logs(limit: int = 20) -> dict:
-    """TODO: Parse Cowrie JSON logs from COWRIE_LOG_PATH."""
-    return {"status": "not_configured", "message": "Cowrie honeypot not yet deployed"}
-
-
-def list_cowrie_samples() -> dict:
-    """TODO: Enumerate downloaded files from COWRIE_DOWNLOADS_PATH."""
-    return {"status": "not_configured", "message": "Cowrie honeypot not yet deployed"}
-
-
 def parse_cowrie_logs(log_path: str = None, limit: int = 100) -> list[dict]:
     log_path = log_path or "cowrie.json"
     log_file = Path(log_path)

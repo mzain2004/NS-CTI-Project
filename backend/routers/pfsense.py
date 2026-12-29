@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Body
-from pydantic import BaseModel
-from services.pfsense_service import block_ip
+from pydantic import BaseModel, field_validator
+from services.pfsense_service import block_ip, validate_ip
 
 router = APIRouter(tags=['pfsense'])
 
@@ -11,6 +11,11 @@ class BlockRequest(BaseModel):
     ip: str
     reason: str
     analysis_id: str | None = None
+
+    @field_validator('ip')
+    @classmethod
+    def ip_is_valid(cls, value: str) -> str:
+        return validate_ip(value)
 
 
 @router.post('/pfsense/block')

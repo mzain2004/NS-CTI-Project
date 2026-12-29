@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 import logging
 import asyncssh
@@ -7,11 +8,43 @@ from typing import List, Dict
 
 logger = logging.getLogger("pfsense-service")
 
+
+def validate_ip(value: str) -> str:
+    """Return the address in canonical form, or raise ValueError.
+
+    The result goes into a shell command on the firewall, and addresses arrive from
+    API callers and from attacker-controlled logs, so nothing else may get through.
+    """
+    address = ipaddress.ip_address(str(value).strip())
+    if getattr(address, "scope_id", None):
+        raise ValueError("Scoped IPv6 addresses are not supported")
+    if address.is_loopback or address.is_unspecified or address.is_multicast:
+        raise ValueError(f"{address} cannot be blocked")
+    return str(address)
+
+
+def _known_hosts() -> str:
+    """The file holding the firewall's SSH host key. Without it, no password is sent."""
+    path = os.getenv("PFSENSE_KNOWN_HOSTS")
+    if not path or not os.path.isfile(path):
+        raise RuntimeError(
+            "PFSENSE_KNOWN_HOSTS must name a file with the firewall's SSH host key "
+            "(create it with: ssh-keyscan <firewall>)"
+        )
+    return path
+
+
 async def block_ip_on_firewall(target_ip: str) -> dict:
     """
     Establish SSH connection to the pfSense firewall and execute:
     easyrule block wan <target_ip>
     """
+    try:
+        target_ip = validate_ip(target_ip)
+    except ValueError as err:
+        logger.warning("Refused to block an invalid address: %s", err)
+        return {"status": "error", "message": f"Invalid IP address: {err}"}
+
     host = os.getenv("PFSENSE_HOST")
     user = os.getenv("PFSENSE_USER")
     password = os.getenv("PFSENSE_PASS")
@@ -23,12 +56,11 @@ async def block_ip_on_firewall(target_ip: str) -> dict:
     logger.info(f"Initiating active defense: attempting to block IP {target_ip} on firewall {host} via SSH...")
 
     try:
-        # TODO: Replace StrictHostKeyChecking=no (known_hosts=None) with proper host key validation in production
         async with asyncssh.connect(
             host,
             username=user,
             password=password,
-            known_hosts=None
+            known_hosts=_known_hosts(),
         ) as conn:
             command = f"easyrule block wan {target_ip}"
             logger.info(f"Connected to pfSense. Executing: {command}")
@@ -93,6 +125,7 @@ async def unblock_ip(ip: str) -> Dict:
     """
     Optional unblock execution path using easyrule.
     """
+    ip = validate_ip(ip)
     host = os.getenv("PFSENSE_HOST")
     user = os.getenv("PFSENSE_USER")
     password = os.getenv("PFSENSE_PASS")
@@ -101,8 +134,7 @@ async def unblock_ip(ip: str) -> Dict:
         raise NotImplementedError("pfSense credentials not configured")
 
     try:
-        # TODO: Replace StrictHostKeyChecking=no (known_hosts=None) with proper host key validation in production
-        async with asyncssh.connect(host, username=user, password=password, known_hosts=None) as conn:
+        async with asyncssh.connect(host, username=user, password=password, known_hosts=_known_hosts()) as conn:
             result = await conn.run(f"easyrule unblock wan {ip}")
             if result.exit_status == 0:
                 return {"status": "unblocked", "ip": ip, "stdout": result.stdout.strip()}
